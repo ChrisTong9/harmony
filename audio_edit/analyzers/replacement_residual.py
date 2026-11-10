@@ -3,7 +3,6 @@
 from copy import deepcopy
 from pathlib import Path
 from tempfile import mkdtemp
-import re
 
 from audio_edit.analyzers.removal_focus import (
     file_sha256,
@@ -15,50 +14,13 @@ from audio_edit.plans.remove_sound_plan import shared_removal_windows
 
 
 def bind_instrument_category(evidence, input_audio, duration, windows, requested):
-    """Reuse a sole-instrument fact across generic instrument-category labels.
+    """Keep the observed identity unchanged; category names do not prove identity.
 
-    This derives a separate binding receipt; the first observation is retained
-    verbatim. Named sources, partial selections and mixed sources never qualify.
+    Historical callers use this hook before validating sole-source evidence.
+    A different requested label must be grounded by the normal source observer,
+    never authorized by a music/instrument word match.
     """
-    if not isinstance(evidence, dict) or evidence.get("target_sound") == requested:
-        return evidence
-
-    def category(label):
-        return (
-            isinstance(label, str)
-            and re.fullmatch(
-                r"(?:all |non[- ]vocal )?(?:melodic |musical )?(?:instruments|instrumental sounds|instrumentation)",
-                label.strip().lower(),
-            )
-            is not None
-        )
-
-    previous = evidence.get("target_sound")
-
-    generic_music = (
-        isinstance(requested, str)
-        and re.fullmatch(r"(?:original )?music(?: timbre)?", requested.strip().lower()) is not None
-    )
-    if not ((category(previous) and category(requested)) or generic_music):
-        return evidence
-    original = sole_source_decision(
-        evidence, input_audio, duration, windows, previous, source="qwen_directed_removal"
-    )
-    if not original.get("eligible") or original.get("target_is_single_instrument") is not True:
-        return evidence
-    bound = deepcopy(evidence)
-    bound["target_sound"] = requested
-    bound["target_binding"] = dict(
-        rule=(
-            "sole_observed_instrument_in_generic_music"
-            if generic_music
-            else "sole_observed_instrument_in_generic_instrument_category"
-        ),
-        original_target=previous,
-        requested_target=requested,
-        original_evidence=deepcopy(evidence),
-    )
-    return bound
+    return evidence
 
 
 def inspect_sole_instrument(ctx, plan, duration, *, analyzer=None):
@@ -104,6 +66,7 @@ def inspect_sole_instrument(ctx, plan, duration, *, analyzer=None):
             from audio_edit.analyzers.qwen_audio_analyzer import QwenAudioAnalyzer
 
             analyzer = QwenAudioAnalyzer()
+            analyzer.client = analyzer.client.with_options(max_retries=0)
         context = observation_context(removal, duration)
         try:
             analysis = analyzer.analyze_removal(ctx.input_audio, ctx.user_prompt, context)

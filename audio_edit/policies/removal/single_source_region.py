@@ -1,4 +1,4 @@
-"""Compile an explicit first non-overlap statement for an already bound event.
+"""Compile structured first-observation isolation facts for a bound event.
 
 This is a separate, narrow REMOVE execution policy. It neither changes the
 model's source_assessments nor upgrades approximate timing to measured timing.
@@ -6,14 +6,13 @@ model's source_assessments nor upgrades approximate timing to measured timing.
 
 from copy import deepcopy
 from dataclasses import asdict
-import re
 
 from audio_edit.analyzers.removal_focus import file_sha256
 from audio_edit.plans.remove_sound_plan import shared_removal_windows
 
 
 def decide(ctx, plan):
-    no = dict(eligible=False, reason="No bound explicit local non-overlap statement")
+    no = dict(eligible=False, reason="No bound structured evidence of target isolation")
     dialogue = ctx.params.get("edit_listening_dialogue") or {}
     if (
         dialogue.get("operation") != "remove_sound"
@@ -120,11 +119,26 @@ def decide(ctx, plan):
         return no
     answer = answers[0]["answer"]
 
-    match = re.search(r"\bno other sounds overlapping it\b", answer, re.I)
-    if not match or re.search(
-        r"\b(maybe|possibly|uncertain|unclear|seems|might|except)\b", answer, re.I
+    assessments = [
+        row
+        for row in first.get("source_assessments", [])
+        if row.get("target_sound") == plan.text_prompt
+        and (row.get("start_time"), row.get("end_time")) == (start, end)
+    ]
+    if len(assessments) != 1:
+        return dict(no, reason="Missing unambiguous structured isolation assessment")
+    isolation = assessments[0]
+    if (
+        isolation.get("target_present") is not True
+        or isolation.get("target_identity_confirmed") is not True
+        or isolation.get("only_target") is not True
+        or isolation.get("other_sounds") != []
+        or not isinstance(isolation.get("evidence"), str)
+        or not isolation["evidence"].strip()
     ):
-        return no
+        return dict(no, reason="Target presence or absence of overlapping sources is unconfirmed")
+    if isolation not in analysis.get("source_assessments", []):
+        return dict(no, reason="Current observation does not retain the first isolation facts")
     if not any(a == answers[0] for a in analysis.get("answers", [])):
         return no
 
@@ -156,7 +170,9 @@ def decide(ctx, plan):
             a, b = assessment.get("start_time"), assessment.get("end_time")
             if type(a) in (int, float) and type(b) in (int, float) and max(a, start) < min(b, end):
                 if (
-                    assessment.get("target_present") is not True
+                    assessment.get("target_sound") != plan.text_prompt
+                    or assessment.get("target_present") is not True
+                    or assessment.get("target_identity_confirmed") is not True
                     or assessment.get("only_target") is not True
                     or assessment.get("other_sounds") != []
                 ):
@@ -175,14 +191,14 @@ def decide(ctx, plan):
             return no
     return dict(
         eligible=True,
-        reason="First original-audio answer explicitly excludes other sounds in this bound event",
-        source="first_explicit_local_non_overlap",
+        reason="First original-audio facts confirm the target and no overlapping sources in the bound event",
+        source="first_structured_local_isolation",
         audio_sha256=digest,
         target_sound=plan.text_prompt,
         event_id=placement.event_id,
         identity_question_id=identity_id,
         timing_question_id=timing_id,
-        quote=match.group(),
+        isolation_assessment=deepcopy(isolation),
         complete_first_answer=answer,
         windows=[dict(start_time=start, end_time=end)],
         temporal_status=plan.temporal_status,

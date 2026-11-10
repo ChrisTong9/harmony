@@ -108,9 +108,9 @@ def run(ctx: AudioEditContext, params: dict) -> AudioEditContext:
 
     runner = ReplaceSoundRunner()
     result_ctx = runner.run(ctx, replace_plan)
-    from audio_edit.analyzers.replace_music_residual import apply as complete_music_residual
+    from audio_edit.analyzers.replace_music_residual import apply as correct_source_residual
 
-    result_ctx = complete_music_residual(
+    result_ctx = correct_source_residual(
         result_ctx, replace_plan, ctx.input_audio, full_user_prompt
     )
 

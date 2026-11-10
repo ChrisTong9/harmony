@@ -27,12 +27,23 @@ In the SAME JSON response, additionally return:
 "target_present": true/false/null, "only_target": true/false/null,
 "other_sounds": ["concrete other audible sources"] or null,
 "target_is_single_instrument": true/false/null,
+"target_identity_confirmed": true/false/null,
+"target_is_single_source": true/false/null,
+"inventory_complete": true/false/null, "separable": true/false/null,
 "evidence": "brief concrete description of what you actually hear"}]}.
 Use the zero-based window_index supplied below. Assess the ENTIRE window, not
 just the loudest part or one selected occurrence. only_target=true requires
 hearing the target with no other audible source to preserve anywhere in that
 window. An absent target is NOT a solo target. If uncertain or masked, use null;
 other_sounds=[] means none heard with sufficient certainty, not unchecked.
+target_identity_confirmed=true requires audible identity evidence that this is
+exactly the requested source rather than a similar sound. target_is_single_source
+means the complete target is one coherent source, independently of its category.
+inventory_complete=true requires accounting for every other audible source in
+the entire window, including faint/overlapping sounds. separable=true means an
+acoustic description distinguishes the target from every protected source;
+unknown/ambiguous/masked cases must use null. State the audible basis in evidence.
+These facts do not certify any separator's quality or permit dropping other sources.
 target_is_single_instrument=true means the target is a solo musical instrument,
 not vocals, sound effects, a band, or multiple instruments. Do not infer it just
 from the user's desired replacement. Window scope is a question, not evidence.
@@ -99,10 +110,11 @@ def attach_evidence(
     return data
 
 
-def _confirmed(row):
+def _confirmed(row, *, require_identity=False):
     return (
         isinstance(row, dict)
         and row.get("target_present") is True
+        and row.get("target_identity_confirmed", not require_identity) is True
         and row.get("only_target") is True
         and row.get("other_sounds") == []
         and isinstance(row.get("evidence"), str)
@@ -168,14 +180,20 @@ def sole_source_decision(evidence, input_audio, duration, scopes, target_sound, 
         return decision
     for window in evidence_windows:
         if not isinstance(window, dict):
-            continue
+            return dict(decision, reason="Malformed source observation")
         a, b = window.get("start_time"), window.get("end_time")
         row = window.get("observation")
-        if (
+        if not (
             all(type(v) in (int, float) and math.isfinite(v) for v in (a, b))
             and 0 <= a < b <= duration + 1e-9
-            and _confirmed(row)
         ):
+            return dict(decision, reason="Source observation has an unknown or invalid window")
+        positive = _confirmed(row, require_identity=source == "qwen_directed_removal")
+        if any(max(a, start) < min(b, end) for start, end in scopes) and not positive:
+            return dict(
+                decision, reason="Conflicting or uncertain source evidence inside edit scope"
+            )
+        if positive:
             confirmed.append((a, b, row))
     if not all(_covered(a, b, confirmed) for a, b in scopes):
         return decision

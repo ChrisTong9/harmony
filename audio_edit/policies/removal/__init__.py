@@ -1,17 +1,13 @@
-"""Ordered removal strategies with explicit eligibility and existing call limits.
-
-These policies handle distinct source classes and evidence conditions. Selection
-does not imply a general solution for every source-removal request.
-"""
+"""Evidence-gated removal strategies and one bounded source correction."""
 
 from audio_edit.policies.core import PolicySpec, record_policy
 from . import (
     music_source_binding,
-    residual_completion,
+    residual_completion as residual_completion,
     residual_query,
     retained_complement,
     single_source_region,
-    vocal_activity_query,
+    vocal_activity_query as vocal_activity_query,
     vocal_activity_retention,
 )
 
@@ -27,26 +23,26 @@ LOCAL_REGION = PolicySpec(
 COMPLEMENT = PolicySpec(
     policy_id="removal.retained_complement",
     stage="removal",
-    condition="Whole-file music removal with exactly one supported nonmusical class to preserve",
+    condition="Whole-file removal with a confirmed separable retained complement covering all protected sources",
     evidence="First original-source facts and quoted original instruction",
-    action="Extract the retained class with the existing separator",
+    action="Extract the positively identified retained source with the existing separator",
     budget="At most one original-source observation, one binding decision, and one separation",
 )
 MUSIC_QUERY = PolicySpec(
-    policy_id="removal.music_source_binding",
+    policy_id="removal.source_binding",
     stage="removal",
-    condition="Eligible whole-music request whose first facts provide a more specific source phrase",
+    condition="First observation supports a more specific description of the same removal target",
     evidence="Existing first source observation; exact instruction and fact quotations",
     action="Change only the removal query before separation",
     budget="One persistent first binding; no new audio observation or retry decision",
 )
 VOCAL_RETENTION = PolicySpec(
-    policy_id="removal.vocal_activity_retention",
+    policy_id="removal.source_retention",
     stage="removal",
-    condition="Explicit whole-file extraction of two distinct supported vocal activities",
-    evidence="Original extraction instruction and matching two-activity source query",
-    action="Separate each activity from the same original and sum unscaled estimates",
-    budget="Two separation calls, one per requested activity; no gain search",
+    condition="Explicitly retained sources with complete identity evidence and disjoint known regions",
+    evidence="Original extraction instruction and first structured source observations",
+    action="Extract each requested source and compose only its confirmed disjoint regions",
+    budget="At most two source separations; no overlap summation or gain search",
 )
 SOURCE_SEPARATION = PolicySpec(
     policy_id="removal.source_separation",
@@ -64,29 +60,13 @@ PARTICIPANT_INTERVALS = PolicySpec(
     action="Keep only the selected intervals and skip residual-removal policies",
     budget="No additional separation or listening calls",
 )
-RESIDUAL_COMPLETION = PolicySpec(
-    policy_id="removal.residual_completion",
+SOURCE_CORRECTION = PolicySpec(
+    policy_id="removal.source_correction",
     stage="removal",
-    condition="A selected music event remains in an eligible generic residual",
-    evidence="Bound original event and one persistent first residual-source inventory",
-    action="Remove the supported remaining event within its existing window",
-    budget="At most one residual observation and one additional separation",
-)
-VOCAL_QUERY = PolicySpec(
-    policy_id="removal.vocal_activity_query",
-    stage="removal",
-    condition="Whole-file laughter removal still has explicit evidence of the same laughter",
-    evidence="Persistent first original and residual descriptions and one source binding",
-    action="Refine the laughter query only and separate once from the original",
-    budget="At most two first source observations, one binding, and one additional separation",
-)
-RESIDUAL_QUERY = PolicySpec(
-    policy_id="removal.residual_query",
-    stage="removal",
-    condition="Whole-file knock removal, or noise removal preserving voice, with supported residual identity",
-    evidence="Persistent first original/residual descriptions with exact supporting quotations",
-    action="Refine only the source query and reuse or execute its first separation",
-    budget="At most two first source observations, one binding, and one persistent separation execution",
+    condition="The same requested source remains with a more specific acoustic description and separability evidence",
+    evidence="First original/residual observations, explicit tri-state facts, exact quotes, and unchanged execution scope",
+    action="Choose either query refinement from original or additional removal from first residual",
+    budget="One shared attempt: at most two first source observations, one review, and one separation; failures consume it",
 )
 
 POLICIES = (
@@ -96,29 +76,12 @@ POLICIES = (
     VOCAL_RETENTION,
     SOURCE_SEPARATION,
     PARTICIPANT_INTERVALS,
-    RESIDUAL_COMPLETION,
-    VOCAL_QUERY,
-    RESIDUAL_QUERY,
+    SOURCE_CORRECTION,
 )
 
 
-def _record_correction(ctx, policy, audit_key):
-    """Summarize the existing receipt without repeating its eligibility checks."""
-    audit = ctx.params.get(audit_key)
-    if not audit:
-        record_policy(ctx, policy, "not_applicable")
-        return
-    status = "retained"
-    if (
-        audit.get("new_SAM_calls", 0)
-        or audit.get("status") == "reused_first_acoustic_query_execution"
-    ):
-        status = "applied"
-    record_policy(ctx, policy, status, audit_key=audit_key, result=audit.get("status"))
-
-
 def run_removal(ctx, plan, runner):
-    """Apply the original strategy order once, retaining all branch-specific gates."""
+    """Select one primary strategy, then at most one evidence-bound correction."""
     current = LOCAL_REGION
     try:
         local = single_source_region.decide(ctx, plan)
@@ -133,10 +96,10 @@ def run_removal(ctx, plan, runner):
         decision = retained_complement.decide(ctx, plan)
         ctx.params["removal_complement"] = decision
         if decision.get("eligible"):
-            from audio_edit.tools.complementary_source import retain_music_vocals
+            from audio_edit.tools.complementary_source import retain_sources
 
             record_policy(ctx, current, "selected", result=decision.get("status"))
-            path, audit = retain_music_vocals(ctx.input_audio, None, decision)
+            path, audit = retain_sources(ctx.input_audio, None, decision)
             ctx.params["removal_complement_execution"] = audit
             ctx.output_audio = path
             record_policy(ctx, current, "applied" if path else "retained")
@@ -175,15 +138,17 @@ def run_removal(ctx, plan, runner):
             return result
         record_policy(ctx, current, "not_applicable")
 
-        current = RESIDUAL_COMPLETION
-        ctx = residual_completion.apply(ctx, plan)
-        _record_correction(ctx, current, "typed_residual_completion")
-        current = VOCAL_QUERY
-        ctx = vocal_activity_query.apply(ctx, plan)
-        _record_correction(ctx, current, "laughter_residual_query_execution")
-        current = RESIDUAL_QUERY
+        current = SOURCE_CORRECTION
         ctx = residual_query.apply(ctx, plan)
-        _record_correction(ctx, current, "residual_source_query_execution")
+        audit = ctx.params.get("source_correction") or {}
+        record_policy(
+            ctx,
+            current,
+            audit.get("status", "retained"),
+            action=audit.get("action"),
+            reason=audit.get("reason"),
+            new_SAM_calls=audit.get("new_SAM_calls", 0),
+        )
         return ctx
     except Exception as exc:
         record_policy(ctx, current, "error", error=f"{type(exc).__name__}: {exc}")

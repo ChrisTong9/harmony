@@ -137,12 +137,26 @@ Retain an ID only if its identity, occurrence AND reported times remain supporte
 say what audible cue confirms it in answer. Never retain an observation because
 the question suggests it. If unclear, use status=uncertain and explain the gap.
 Do not copy IDs into new events; code assigns those.
-For an overlap question, optional source_assessments may establish isolation:
+For identity or overlap questions, optional source_assessments may establish isolation:
 {target_sound,start_time,end_time,target_present,only_target,other_sounds,
 target_is_single_instrument,evidence}. Use the original source wording, numeric
 window and every audible other_sounds including faint voices. only_target=true
 requires hearing the target and no other sound throughout that window; otherwise
 false or null. An assessment window does not locate an event or authorize editing.
+Every assessment also includes target_identity_confirmed: true only when the
+audible source is positively identified as that requested target, false for a
+different source, and null if identity is uncertain. Presence alone is insufficient.
+For an explicit whole-file extraction of multiple retained sources, report each
+source separately in source_assessments with role="retain", an exact
+instruction_quote authorizing that source, target_identity_confirmed,
+inventory_complete (all its requested occurrences covered), separable, and
+retained_set_complete (ALL requested retained sources represented). These are
+nullable booleans: unknown never means absent. List each complete source region;
+only_target=true and other_sounds=[] require positive evidence of isolation,
+not mere omission of other sounds. If a retained source overlaps another, report
+it instead of claiming isolation. No source category is privileged. For a removal
+assessment use role="remove"; unrelated or unclear roles use "unknown". Retention
+fields that cannot be established are null, never an assumed complete inventory.
 No profile, mixing advice or execution parameters are needed.
 The code conservatively separates named sources when isolation is not established.
 """
@@ -282,7 +296,7 @@ def facts_schema(questions):
         if inventory:
             fact["properties"]["region_assessments"] = inventory_schema(q)
             fact["required"].append("region_assessments")
-        if "overlap" in q["required_fields"]:
+        if set(q["required_fields"]) & {"identity", "overlap"}:
             fact["properties"]["source_assessments"] = dict(
                 type="array",
                 items=obj(
@@ -295,6 +309,12 @@ def facts_schema(questions):
                         other_sounds=dict(type=["array", "null"], items=dict(type="string")),
                         target_is_single_instrument=dict(type=["boolean", "null"]),
                         evidence=dict(type="string"),
+                        role=dict(type="string", enum=["retain", "remove", "unknown"]),
+                        instruction_quote=dict(type=["string", "null"]),
+                        target_identity_confirmed=dict(type=["boolean", "null"]),
+                        inventory_complete=dict(type=["boolean", "null"]),
+                        separable=dict(type=["boolean", "null"]),
+                        retained_set_complete=dict(type=["boolean", "null"]),
                     )
                 ),
             )

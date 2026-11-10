@@ -96,11 +96,34 @@ class ReplaceSoundRunner:
             import json
             from audio_edit.analyzers.removal_focus import file_sha256
 
+            source_context = residual_observation.get("context")
+            if (
+                source_context is None
+                and residual_observation.get("status") == "existing_observation_retained"
+            ):
+                existing = plan.remove_plan.removal_evidence
+                source_context = dict(
+                    target_sound=existing["target_sound"],
+                    assessment_windows=[
+                        dict(
+                            window_index=index,
+                            start_time=window["start_time"],
+                            end_time=window["end_time"],
+                        )
+                        for index, window in enumerate(existing["windows"])
+                    ],
+                )
+            source_context = source_context or {}
             ctx.params["replacement_source_facts"] = dict(
                 audio_sha256=file_sha256(ctx.input_audio),
                 text=json.dumps(analysis.get("removal_assessment", {})),
+                raw_observation=deepcopy(analysis),
+                target_sound=source_context.get("target_sound"),
+                original_instruction=ctx.user_prompt,
+                media_duration=duration,
+                assessment_windows=deepcopy(source_context.get("assessment_windows")),
                 first_observation=True,
-                origin="first_directed_source_observation",
+                origin="first_original_source_observation",
             )
         if residual_observation.get("eligible"):
             backing_decision = dict(
@@ -120,15 +143,6 @@ class ReplaceSoundRunner:
         else:
             backing_decision = decide_backing(ctx, plan, duration)
         ctx.params["replacement_music_backing_decision"] = backing_decision
-
-        if not residual_observation.get("eligible") and not backing_decision.get("eligible"):
-            from audio_edit.analyzers.first_sole_residual import inspect_first_sole
-
-            sole_first = inspect_first_sole(ctx, plan, duration)
-            ctx.params["replacement_first_facts_sole_decision"] = sole_first
-            if sole_first.get("eligible"):
-                residual_observation = sole_first
-                ctx.params["replacement_residual_inspection"] = sole_first
 
         child_ctx = None
         child_stage = "replacement_removal"
@@ -184,19 +198,6 @@ class ReplaceSoundRunner:
             cleaned_audio, residual_correction = correct_residual(
                 ctx.input_audio, cleaned_audio, residual_observation
             )
-            if residual_correction is None and not backing_decision.get("eligible"):
-                from audio_edit.analyzers.residual_target_subset import inspect_residual_subset
-
-                subset = inspect_residual_subset(ctx, plan, cleaned_audio, duration)
-                add_ctx.params["replacement_residual_subset_decision"] = subset
-                if ctx.params.get("replacement_residual_first_facts") is not None:
-                    add_ctx.params["replacement_residual_first_facts"] = deepcopy(
-                        ctx.params["replacement_residual_first_facts"]
-                    )
-                if subset.get("eligible"):
-                    cleaned_audio, residual_correction = correct_residual(
-                        cleaned_audio, cleaned_audio, subset
-                    )
             if residual_correction is not None:
                 add_ctx.params["replacement_residual_correction"] = residual_correction
             from audio_edit.tools.complementary_source import retain_music_vocals

@@ -1451,16 +1451,23 @@ def source_evidence(analysis, target, source):
             other
             for other in analysis.get("source_assessments", [])
             if isinstance(other, dict)
-            and other.get("target_sound") == target
             and all(
                 type(other.get(k)) in (int, float) and math.isfinite(other[k])
                 for k in ("start_time", "end_time")
             )
             and max(a, other["start_time"]) < min(b, other["end_time"])
             and (
-                other.get("only_target") is not True
-                or other.get("target_present") is not True
-                or other.get("other_sounds") != []
+                (other.get("target_sound") != target and other.get("target_present") is not False)
+                or (
+                    other.get("target_sound") == target
+                    and (
+                        other.get("only_target") is not True
+                        or other.get("target_present") is not True
+                        or other.get("target_identity_confirmed", source != "qwen_directed_removal")
+                        is not True
+                        or other.get("other_sounds") != []
+                    )
+                )
             )
         ]
         if not conflicts:

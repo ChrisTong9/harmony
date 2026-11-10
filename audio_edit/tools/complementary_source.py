@@ -6,9 +6,15 @@ import subprocess
 from tempfile import mkdtemp
 
 
-def retain_music_vocals(input_audio, cleaned_audio, decision):
+def retain_sources(input_audio, cleaned_audio, decision):
     if not decision.get("eligible"):
         return cleaned_audio, None
+    from audio_edit.analyzers.removal_focus import file_sha256
+
+    if decision.get("scope") != "whole_file" or decision.get(
+        "original_audio_sha256"
+    ) != file_sha256(input_audio):
+        raise ValueError("Retained complement requires unchanged whole-file source evidence")
     from audio_edit.models import AudioEditContext
     from audio_edit.plans.remove_sound_plan import RemoveSoundPlan
     from audio_edit.runners.samaudio_runner import SAMAudioRunner
@@ -24,7 +30,7 @@ def retain_music_vocals(input_audio, cleaned_audio, decision):
         result_mode="result",
         text_prompt=decision["retained_source"],
         temporal_status="resolved",
-        notes="Extract the observed protected source; whole instrumental backing is replaced.",
+        notes="Extract the observed retained complement of the removed source.",
     )
     ctx = AudioEditContext("Extract the retained audible source", input_audio=input_audio)
     runner = SAMAudioRunner(output_dir=str(folder))
@@ -54,10 +60,12 @@ def retain_music_vocals(input_audio, cleaned_audio, decision):
         extracted = np.repeat(extracted, original.shape[1], axis=1)
     elif original.shape[1] == 1 and extracted.shape[1] > 1:
         extracted = extracted.mean(axis=1, keepdims=True)
-    assert extracted.shape[1] == original.shape[1] and abs(len(extracted) - len(original)) <= 2
+    if extracted.shape[1] != original.shape[1] or abs(len(extracted) - len(original)) > 2:
+        raise ValueError("Retained complement changed the original sample grid")
     aligned = np.zeros_like(original)
     aligned[: min(len(extracted), len(aligned))] = extracted[: len(aligned)]
-    assert np.isfinite(aligned).all()
+    if not np.isfinite(aligned).all():
+        raise ValueError("Retained complement contains nonfinite samples")
     output = folder / "retained.wav"
     sf.write(output, aligned, rate, subtype="FLOAT")
     return str(output), dict(
@@ -73,3 +81,7 @@ def retain_music_vocals(input_audio, cleaned_audio, decision):
             normalization_applied=False,
         ),
     )
+
+
+# Preserve existing callers while the public action uses a source-neutral name.
+retain_music_vocals = retain_sources

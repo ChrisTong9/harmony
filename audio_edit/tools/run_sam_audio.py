@@ -457,7 +457,9 @@ class RealSAMAudioRemoveRunner:
                 }
             )
             sample_rate = original_sr
-        torchaudio.save(str(output_path), waveform, sample_rate)
+        torchaudio.save(
+            str(output_path), waveform, sample_rate, encoding="PCM_F", bits_per_sample=32
+        )
 
         return str(output_path)
 
