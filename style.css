@@ -3,7 +3,10 @@
 .site-header{height:96px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);gap:25px}
 .brand{display:flex;align-items:center;gap:10px;font-size:27px;letter-spacing:-1.3px;font-weight:650;line-height:1}
 .brand-dot{color:var(--green);margin-left:-10px}
-.site-header nav{display:flex;gap:30px;font-size:13px;color:var(--muted)}
+.site-header nav{display:flex;align-items:center;gap:30px;font-size:13px;color:var(--muted)}
+.site-header .repo-link{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:44px;height:44px;border:1px solid var(--line);border-radius:50%;color:var(--green)}
+.site-header .repo-link:hover{background:var(--green-wash);border-color:var(--green)}
+.repo-link svg{display:block;flex-shrink:0}
 .site-header nav a.active{color:var(--green)}
 .site-header nav a:hover{color:var(--ink)}
 .eyebrow{font-size:10px;font-weight:650;letter-spacing:1.7px;display:flex;align-items:center;gap:10px;text-transform:uppercase;color:var(--green)}h1,h2,h3,p{margin:0}h1{font-family:Georgia,"Times New Roman",serif;font-size:clamp(46px,4.8vw,67px);font-weight:400;line-height:1.08;letter-spacing:-2.6px;margin-top:22px}h1 em{color:var(--green);font-weight:400}
@@ -117,6 +120,8 @@
 .icon-button{margin-left:auto}
 .toast{bottom:122px}}
 @media(max-width:400px){.wrap{width:calc(100% - 30px)}h1{font-size:47px}
+.site-header{height:auto;min-height:76px;flex-wrap:wrap;padding-block:14px}
+.site-header nav{margin-left:auto}
 .track{grid-template-columns:26px 125px minmax(30px,1fr) 30px;gap:6px}
 .case{padding:18px 13px}
 .case h3{font-size:21px}
