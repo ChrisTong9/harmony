@@ -5,7 +5,7 @@
 # Harmony
 ### Bridging Audio Understanding and Editing through Agentic Collaboration
 
-[Audio Demo](https://christong9.github.io/harmony/) · [Setup](docs/setup.md) · [420-case CSV](data/mmae_420.csv) · arXiv (coming soon)
+[Audio Demo](https://christong9.github.io/harmony/) · [Setup](docs/setup.md) · [420-case CSV](data/mmae_420.csv) · arXiv (https://arxiv.org/pdf/2611.14724)
 
 Addition · Removal · Replacement · Volume adjustment
 
